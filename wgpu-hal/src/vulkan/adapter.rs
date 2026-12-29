@@ -2586,8 +2586,14 @@ impl super::Instance {
 
         if let Some(driver) = phd_capabilities.driver {
             if driver.conformance_version.major == 0 {
+                // `VK_DRIVER_ID_AURORA_BOREALIS`, which `ash` does not know yet. The driver is based
+                // on Honeykrisp, but has not been submitted for conformance under its own ID.
+                const AURORA_BOREALIS: vk::DriverId = vk::DriverId::from_raw(35);
+
                 if driver.driver_id == vk::DriverId::MOLTENVK {
                     log::debug!("Adapter is not Vulkan compliant, but is MoltenVK, continuing");
+                } else if driver.driver_id == AURORA_BOREALIS {
+                    log::debug!("Adapter is not Vulkan compliant, but is Borealis, continuing");
                 } else if self
                     .shared
                     .flags
