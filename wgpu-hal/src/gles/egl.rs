@@ -21,6 +21,7 @@ const EGL_PLATFORM_ANGLE_DEBUG_LAYERS_ENABLED: u32 = 0x3451;
 const EGL_PLATFORM_SURFACELESS_MESA: u32 = 0x31DD;
 const EGL_GL_COLORSPACE_KHR: u32 = 0x309D;
 const EGL_GL_COLORSPACE_SRGB_KHR: u32 = 0x3089;
+const EGL_PRESENT_OPAQUE_EXT: u32 = 0x31DF;
 
 #[cfg(not(Emscripten))]
 type EglInstance = khronos_egl::DynamicInstance<khronos_egl::EGL1_4>;
@@ -377,6 +378,8 @@ struct Inner {
     config: khronos_egl::Config,
     /// Method by which the framebuffer should support srgb
     srgb_kind: SrgbFrameBufferKind,
+    /// Whether `EGL_EXT_present_opaque` is supported
+    supports_present_opaque: bool,
     swap_buffers_with_damage: Option<EglSwapBuffersWithDamageFun>,
 }
 
@@ -462,6 +465,8 @@ impl Inner {
             log::debug!("\tEGL surface: -srgb");
             SrgbFrameBufferKind::None
         };
+
+        let supports_present_opaque = display_extensions.contains("EGL_EXT_present_opaque");
 
         let swap_buffers_with_damage =
             if display_extensions.contains("EGL_KHR_swap_buffers_with_damage") {
@@ -696,6 +701,7 @@ impl Inner {
             supports_native_window,
             config,
             srgb_kind,
+            supports_present_opaque,
             swap_buffers_with_damage,
         })
     }
@@ -1052,6 +1058,7 @@ impl crate::Instance for Instance {
             raw_window_handle: window_handle,
             swapchain: RwLock::new(None),
             srgb_kind: inner.srgb_kind,
+            supports_present_opaque: inner.supports_present_opaque,
             swap_buffers_with_damage: inner.swap_buffers_with_damage,
         })
     }
@@ -1174,6 +1181,8 @@ pub struct Surface {
     raw_window_handle: raw_window_handle::RawWindowHandle,
     swapchain: RwLock<Option<Swapchain>>,
     srgb_kind: SrgbFrameBufferKind,
+    /// Whether `EGL_EXT_present_opaque` is supported
+    supports_present_opaque: bool,
     swap_buffers_with_damage: Option<EglSwapBuffersWithDamageFun>,
 }
 
@@ -1433,6 +1442,14 @@ impl crate::Surface for Surface {
                             attributes.push(EGL_GL_COLORSPACE_SRGB_KHR as i32);
                         }
                     }
+                }
+                // The config may have an alpha channel, which the compositor would otherwise use to
+                // blend the window with what is behind it.
+                if self.supports_present_opaque
+                    && config.composite_alpha_mode == wgt::CompositeAlphaMode::Opaque
+                {
+                    attributes.push(EGL_PRESENT_OPAQUE_EXT as i32);
+                    attributes.push(khronos_egl::TRUE as i32);
                 }
                 attributes.push(khronos_egl::ATTRIB_NONE as i32);
 
